@@ -267,76 +267,176 @@ y_train = train.price.copy()
 preprocessor.fit(X_train, y_train)
 joblib.dump(preprocessor, "preprocessor.joblib")
 
+# ============================================================
 # web application
+# ============================================================
 st.set_page_config(
-	page_title="Flights Prices Prediction",
+	page_title="Flight Price Prediction",
 	page_icon="✈️",
-	layout="wide"
+	layout="wide",
+	initial_sidebar_state="expanded"
 )
 
-st.title("Flights Prices Prediction - AWS SageMaker")
+# ---------------- custom CSS ----------------
+st.markdown("""
+<style>
+	.main {
+		padding-top: 1rem;
+	}
+	.hero-title {
+		font-size: 2.6rem;
+		font-weight: 800;
+		background: linear-gradient(90deg, #4F8BF9, #1E3A8A);
+		-webkit-background-clip: text;
+		-webkit-text-fill-color: transparent;
+		margin-bottom: 0;
+	}
+	.hero-subtitle {
+		color: #6B7280;
+		font-size: 1.05rem;
+		margin-top: 0.2rem;
+		margin-bottom: 1.5rem;
+	}
+	.section-card {
+		background-color: rgba(79, 139, 249, 0.06);
+		border: 1px solid rgba(79, 139, 249, 0.15);
+		border-radius: 14px;
+		padding: 1.4rem 1.6rem;
+		margin-bottom: 1.2rem;
+	}
+	.result-card {
+		background: linear-gradient(135deg, #4F8BF9, #1E3A8A);
+		border-radius: 16px;
+		padding: 2rem;
+		text-align: center;
+		color: white;
+		margin-top: 1rem;
+	}
+	.result-price {
+		font-size: 3rem;
+		font-weight: 800;
+		margin: 0.3rem 0;
+	}
+	.result-label {
+		font-size: 1rem;
+		opacity: 0.85;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+	}
+	div.stButton > button {
+		background: linear-gradient(90deg, #4F8BF9, #1E3A8A);
+		color: white;
+		border: none;
+		border-radius: 10px;
+		padding: 0.7rem 1.5rem;
+		font-weight: 700;
+		font-size: 1.05rem;
+		width: 100%;
+		transition: transform 0.15s ease;
+	}
+	div.stButton > button:hover {
+		transform: scale(1.01);
+		border: none;
+		color: white;
+	}
+</style>
+""", unsafe_allow_html=True)
 
-# user inputs
-airline = st.selectbox(
-	"Airline:",
-	options=X_train.airline.unique()
+# ---------------- sidebar ----------------
+with st.sidebar:
+	st.markdown("### ✈️ About")
+	st.info(
+		"This app predicts flight ticket prices in India using an "
+		"**XGBoost** model trained on historical flight data, deployed "
+		"via **AWS SageMaker**."
+	)
+	st.markdown("### 🧠 Model Pipeline")
+	st.markdown(
+		"- Feature engineering with `feature-engine`\n"
+		"- Encoding, scaling & RBF similarity features\n"
+		"- Single-feature performance selection\n"
+		"- XGBoost regression"
+	)
+	st.markdown("---")
+	st.caption("Built with Streamlit · scikit-learn · XGBoost")
+
+# ---------------- header ----------------
+st.markdown('<p class="hero-title">Flight Price Prediction</p>', unsafe_allow_html=True)
+st.markdown(
+	'<p class="hero-subtitle">Estimate your flight fare instantly — powered by an AWS SageMaker XGBoost model</p>',
+	unsafe_allow_html=True
 )
 
-doj = st.date_input("Date of Journey:")
+# ---------------- input form ----------------
+with st.form("flight_form"):
 
-source = st.selectbox(
-	"Source",
-	options=X_train.source.unique()
-)
+	st.markdown('<div class="section-card">', unsafe_allow_html=True)
+	st.markdown("#### 🛫 Route & Airline")
+	col1, col2, col3 = st.columns(3)
+	with col1:
+		airline = st.selectbox("Airline", options=X_train.airline.unique())
+	with col2:
+		source = st.selectbox("Source", options=X_train.source.unique())
+	with col3:
+		destination = st.selectbox("Destination", options=X_train.destination.unique())
+	st.markdown('</div>', unsafe_allow_html=True)
 
-destination = st.selectbox(
-	"Destination",
-	options=X_train.destination.unique()
-)
+	st.markdown('<div class="section-card">', unsafe_allow_html=True)
+	st.markdown("#### 🕒 Schedule")
+	col4, col5, col6 = st.columns(3)
+	with col4:
+		doj = st.date_input("Date of Journey")
+	with col5:
+		dep_time = st.time_input("Departure Time")
+	with col6:
+		arrival_time = st.time_input("Arrival Time")
+	st.markdown('</div>', unsafe_allow_html=True)
 
-dep_time = st.time_input("Departure Time:")
+	st.markdown('<div class="section-card">', unsafe_allow_html=True)
+	st.markdown("#### ℹ️ Flight Details")
+	col7, col8, col9 = st.columns(3)
+	with col7:
+		duration = st.number_input("Duration (mins)", step=1, min_value=0)
+	with col8:
+		total_stops = st.number_input("Total Stops", step=1, min_value=0)
+	with col9:
+		additional_info = st.selectbox("Additional Info", options=X_train.additional_info.unique())
+	st.markdown('</div>', unsafe_allow_html=True)
 
-arrival_time = st.time_input("Arrival Time:")
+	submitted = st.form_submit_button("🔮 Predict Price")
 
-duration = st.number_input(
-	"Duration (mins):",
-	step=1
-)
+# ---------------- prediction ----------------
+if submitted:
+	x_new = pd.DataFrame(dict(
+		airline=[airline],
+		date_of_journey=[doj],
+		source=[source],
+		destination=[destination],
+		dep_time=[dep_time],
+		arrival_time=[arrival_time],
+		duration=[duration],
+		total_stops=[total_stops],
+		additional_info=[additional_info]
+	)).astype({
+		col: "str"
+		for col in ["date_of_journey", "dep_time", "arrival_time"]
+	})
 
-total_stops = st.number_input(
-	"Total Stops:",
-	step=1,
-	min_value=0
-)
+	with st.spinner("Crunching numbers..."):
+		saved_preprocessor = joblib.load("preprocessor.joblib")
+		x_new_pre = saved_preprocessor.transform(x_new)
 
-additional_info = st.selectbox(
-	"Additional Info:",
-	options=X_train.additional_info.unique()
-)
+		with open("xgboost-model", "rb") as f:
+			model = pickle.load(f)
+		x_new_xgb = xgb.DMatrix(x_new_pre)
+		pred = model.predict(x_new_xgb)[0]
 
-x_new = pd.DataFrame(dict(
-	airline=[airline],
-	date_of_journey=[doj],
-	source=[source],
-	destination=[destination],
-	dep_time=[dep_time],
-	arrival_time=[arrival_time],
-	duration=[duration],
-	total_stops=[total_stops],
-	additional_info=[additional_info]
-)).astype({
-	col: "str"
-	for col in ["date_of_journey", "dep_time", "arrival_time"]
-})
+	st.markdown(f"""
+	<div class="result-card">
+		<div class="result-label">Estimated Ticket Price</div>
+		<div class="result-price">₹ {pred:,.0f}</div>
+	</div>
+	""", unsafe_allow_html=True)
 
-if st.button("Predict"):
-	saved_preprocessor = joblib.load("preprocessor.joblib")
-	x_new_pre = saved_preprocessor.transform(x_new)
-
-	with open("xgboost-model", "rb") as f:
-		model = pickle.load(f)
-	x_new_xgb = xgb.DMatrix(x_new_pre)
-	pred = model.predict(x_new_xgb)[0]
-
-	st.info(f"The predicted price is {pred:,.0f} INR")
-
+	with st.expander("📋 View submitted flight details"):
+		st.dataframe(x_new, use_container_width=True)
